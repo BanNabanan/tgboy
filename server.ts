@@ -22,6 +22,7 @@ const PYTHON_BOT_DIR = path.resolve(process.cwd(), 'python_bot');
 
 const FILE_DESCRIPTIONS: Record<string, { role: string; language: string }> = {
   'bot.py': { role: 'Точка входа, aiogram 3 хендлеры и APScheduler рассылка', language: 'python' },
+  'keep_alive.py': { role: 'Отдельная HTTP-затычка для Render.com (пинг каждые 4 минуты)', language: 'python' },
   'internet_fetcher.py': { role: 'Загрузка праздников и гороскопа из Интернета + расчёт статистики', language: 'python' },
   'formatter.py': { role: 'Праздничное HTML-оформление сообщений для Telegram', language: 'python' },
   'database.py': { role: 'SQLite-хранилище подписчиков и статичного дневного кэша', language: 'python' },
@@ -33,6 +34,7 @@ const FILE_DESCRIPTIONS: Record<string, { role: string; language: string }> = {
 
 const FILE_ORDER = [
   'bot.py',
+  'keep_alive.py',
   'internet_fetcher.py',
   'formatter.py',
   'database.py',
