@@ -269,3 +269,51 @@ export function formatTelegramPreviewLines(
     sourceLine: `${payload.holidaySource} · ${payload.horoscopeSource}`,
   };
 }
+
+export type BotIntent =
+  | 'horoscope'
+  | 'invite'
+  | 'holiday'
+  | 'profile'
+  | 'mailing'
+  | 'settings'
+  | 'start'
+  | 'unknown';
+
+export function classifyBotInput(rawText: string): BotIntent {
+  const trimmed = rawText.trim().toLowerCase();
+  if (!trimmed) return 'unknown';
+  if (trimmed === '/start') return 'start';
+  if (trimmed === '/invite' || trimmed === '/menu') return 'invite';
+  if (trimmed === '/today' || trimmed === '/horoscope') return 'horoscope';
+  if (trimmed === '/profile') return 'profile';
+  if (trimmed === '/mailing') return 'mailing';
+
+  const normalized = trimmed
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (
+    normalized.includes('мой гороскоп на сегодня') ||
+    normalized.includes('гороскоп на сегодня')
+  ) {
+    return 'horoscope';
+  }
+  if (
+    normalized.includes('инвайт') ||
+    normalized.includes('пригласить') ||
+    normalized.includes('инлайн') ||
+    normalized.includes('кнопк') ||
+    normalized.includes('invite') ||
+    normalized.includes('поделиться')
+  ) {
+    return 'invite';
+  }
+  if (normalized.includes('профил')) return 'profile';
+  if (normalized.includes('рассылк')) return 'mailing';
+  if (normalized.includes('праздник')) return 'holiday';
+  if (normalized.includes('настройк')) return 'settings';
+  return 'unknown';
+}
+

@@ -22,18 +22,20 @@ const PYTHON_BOT_DIR = path.resolve(process.cwd(), 'python_bot');
 
 const FILE_DESCRIPTIONS: Record<string, { role: string; language: string }> = {
   'bot.py': { role: 'Точка входа, aiogram 3 хендлеры и APScheduler рассылка', language: 'python' },
+  'backup.py': { role: 'Авто-бэкап БД файлом becap2.db в ТГК и восстановление при старте', language: 'python' },
   'keep_alive.py': { role: 'Отдельная HTTP-затычка для Render.com (пинг каждые 4 минуты)', language: 'python' },
   'internet_fetcher.py': { role: 'Загрузка праздников и гороскопа из Интернета + расчёт статистики', language: 'python' },
   'formatter.py': { role: 'Праздничное HTML-оформление сообщений для Telegram', language: 'python' },
   'database.py': { role: 'SQLite-хранилище подписчиков и статичного дневного кэша', language: 'python' },
   'config.py': { role: 'Знаки зодиака, переменные окружения и праздничные темы', language: 'python' },
   'requirements.txt': { role: 'Зависимости Python (aiogram, APScheduler, aiohttp, aiosqlite)', language: 'text' },
-  '.env.example': { role: 'Шаблон конфигурации с токеном BotFather и часовым поясом', language: 'bash' },
+  '.env.example': { role: 'Шаблон конфигурации с токеном, BACKUP_CHAT_ID и becap2.db', language: 'bash' },
   'README.md': { role: 'Пошаговая инструкция по установке и запуску бота', language: 'markdown' },
 };
 
 const FILE_ORDER = [
   'bot.py',
+  'backup.py',
   'keep_alive.py',
   'internet_fetcher.py',
   'formatter.py',
@@ -247,9 +249,20 @@ async function fetchHoroscopeFromInternet(
   };
 }
 
+const ADMIN_PANEL_PASSWORD = process.env.ADMIN_PANEL_PASSWORD || '9892';
+
 async function startServer() {
   const app = express();
   app.use(express.json());
+
+  app.post('/api/admin/verify', (req, res) => {
+    const password = String(req.body?.password ?? '').trim();
+    if (password === ADMIN_PANEL_PASSWORD) {
+      res.json({ ok: true });
+      return;
+    }
+    res.status(401).json({ ok: false, error: 'Неверный пароль' });
+  });
 
   app.get('/api/python-files', (_req, res) => {
     try {

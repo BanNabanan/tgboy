@@ -15,11 +15,12 @@
    source venv/bin/activate  # На Windows: venv\Scripts\activate
    pip install -r requirements.txt
    ```
-3. Создайте файл `.env` на основе `.env.example` и вставьте `BOT_TOKEN`:
+3. Создайте файл `.env` на основе `.env.example` и вставьте `BOT_TOKEN` и `BACKUP_CHAT_ID` (ID вашего ТГК для авто-бэкапов `becap2.db`):
    ```bash
    cp .env.example .env
    ```
-4. Запустите бота:
+4. Добавьте бота администратором в Telegram-канал (ТГК) с правами на отправку и закрепление сообщений, а его ID (`-100...`) укажите в `BACKUP_CHAT_ID`. Бот будет автоматически отправлять обновлённый файл `becap2.db` в канал и восстанавливаться из него при перезапуске сервера.
+5. Запустите бота:
    ```bash
    python bot.py
    ```

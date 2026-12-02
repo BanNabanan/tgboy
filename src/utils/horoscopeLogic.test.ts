@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ZODIAC_LIST,
+  classifyBotInput,
   computeDeterministicStats,
   formatRuDate,
   getCacheKey,
@@ -74,4 +75,18 @@ test('shouldAutoDispatch prevents duplicate daily sends and respects active togg
     }),
     false
   );
+});
+
+test('classifyBotInput matches horoscope phrases and invite triggers regardless of case/punctuation', () => {
+  assert.equal(classifyBotInput('мой гороскоп на сегодня'), 'horoscope');
+  assert.equal(classifyBotInput('  Мой Гороскоп На Сегодня! '), 'horoscope');
+  assert.equal(classifyBotInput('🔮 Мой гороскоп на сегодня'), 'horoscope');
+  assert.equal(classifyBotInput('/invite'), 'invite');
+  assert.equal(classifyBotInput('призвать инвайт кнопку'), 'invite');
+  assert.equal(classifyBotInput('💌 Инвайт и кнопки'), 'invite');
+  assert.equal(classifyBotInput('/profile'), 'profile');
+  assert.equal(classifyBotInput('👤 Профиль'), 'profile');
+  assert.equal(classifyBotInput('утренняя рассылка'), 'mailing');
+  assert.equal(classifyBotInput('/mailing'), 'mailing');
+  assert.equal(classifyBotInput('привет'), 'unknown');
 });

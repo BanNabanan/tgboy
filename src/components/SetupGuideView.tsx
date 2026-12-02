@@ -42,14 +42,17 @@ pip install -r requirements.txt`}
         </li>
 
         <li className="space-y-2">
-          <div className="font-semibold text-slate-900 dark:text-slate-100">03. Укажите токен в .env или на Render.com</div>
+          <div className="font-semibold text-slate-900 dark:text-slate-100">03. Укажите токен и канал для авто-бэкапа becap2.db</div>
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Никогда не записывайте токен прямо в Python-код или GitHub — передавайте его только через переменную окружения <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">BOT_TOKEN</code>.
+            Никогда не записывайте токен прямо в Python-код или GitHub — передавайте его через <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">BOT_TOKEN</code>.
+            Чтобы база автоматически сохранялась файлом <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">becap2.db</code> в ваш Telegram-канал (ТГК), добавьте бота администратором канала и укажите <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">BACKUP_CHAT_ID</code>.
           </p>
           <pre className="bg-slate-950 border border-slate-800 text-slate-100 rounded-lg p-4 text-xs font-mono overflow-x-auto leading-relaxed">
 {`cp .env.example .env
 # В локальном .env (или в Environment Variables на Render.com):
 BOT_TOKEN=ВАШ_ТОКЕН_ОТ_BOTFATHER
+BACKUP_CHAT_ID=-1001234567890
+BACKUP_FILENAME=becap2.db
 DEFAULT_NOTIFY_TIME=08:00
 DEFAULT_TZ_OFFSET=3`}
           </pre>

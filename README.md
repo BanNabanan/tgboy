@@ -1,25 +1,20 @@
-# Telegram-бот «Праздничный Гороскоп Дня» (Python + aiogram 3)
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+</div>
 
-Асинхронный Telegram-бот на Python 3.11+, который:
-- Автоматически рассылает **индивидуальный гороскоп каждый день** по расписанию каждого пользователя (`APScheduler`).
-- Показывает постоянную кнопку **«🔮 Мой гороскоп на сегодня»** в нижней клавиатуре.
-- Гарантирует **статичность в течение дня**: данные из Интернета загружаются один раз за дату для каждого знака и сохраняются в SQLite. Повторные нажатия в течение дня выдают один и тот же точный прогноз и статистику, а после полуночи всё автоматически обновляется.
-- **Празднично оформляет каждый выпуск**, подтягивая реальный праздник сегодняшнего дня из Интернета (`ru.wikipedia.org` / `calend.ru`) и свежий прогноз (`ignio.com`).
+# Run and deploy your AI Studio app
 
-## Быстрый старт
+This contains everything you need to run your app locally.
 
-1. Создайте бота через `@BotFather` в Telegram и скопируйте токен.
-2. Установите зависимости:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # На Windows: venv\Scripts\activate
-   pip install -r requirements.txt
-   ```
-3. Создайте файл `.env` на основе `.env.example` и вставьте `BOT_TOKEN`:
-   ```bash
-   cp .env.example .env
-   ```
-4. Запустите бота:
-   ```bash
-   python bot.py
-   ```
+View your app in AI Studio: https://ai.studio/apps/d7cd8757-c53b-4f03-88c9-3247fcc28bb1
+
+## Run Locally
+
+**Prerequisites:**  Node.js
+
+
+1. Install dependencies:
+   `npm install`
+2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+3. Run the app:
+   `npm run dev`

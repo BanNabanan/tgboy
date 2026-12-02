@@ -10,6 +10,17 @@ DEFAULT_NOTIFY_TIME: str = os.getenv("DEFAULT_NOTIFY_TIME", "08:00")
 DEFAULT_TZ_OFFSET: int = int(os.getenv("DEFAULT_TZ_OFFSET", "3"))  # МСК UTC+3
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
 
+# Настройки авто-бэкапа базы данных в Telegram-канал (ТГК)
+RAW_BACKUP_CHAT_ID: str = os.getenv("BACKUP_CHAT_ID", "").strip()
+if RAW_BACKUP_CHAT_ID.lstrip("-").isdigit():
+    BACKUP_CHAT_ID: int | str | None = int(RAW_BACKUP_CHAT_ID)
+else:
+    BACKUP_CHAT_ID = RAW_BACKUP_CHAT_ID or None
+
+BACKUP_FILENAME: str = os.getenv("BACKUP_FILENAME", "becap2.db").strip() or "becap2.db"
+RAW_ADMIN_ID: str = os.getenv("ADMIN_ID", "").strip()
+ADMIN_ID: int | None = int(RAW_ADMIN_ID) if RAW_ADMIN_ID.isdigit() else None
+
 
 @dataclass(frozen=True)
 class ZodiacInfo:

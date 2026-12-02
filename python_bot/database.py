@@ -1,8 +1,25 @@
 import json
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 import aiosqlite
 from config import DB_PATH, DEFAULT_NOTIFY_TIME, DEFAULT_TZ_OFFSET
+
+_db_change_hooks: list[Callable[[], None]] = []
+
+
+def register_db_change_hook(callback: Callable[[], None]) -> None:
+    if callback not in _db_change_hooks:
+        _db_change_hooks.append(callback)
+
+
+def _notify_db_changed() -> None:
+    for callback in _db_change_hooks:
+        callback()
+
+
+def open_db() -> aiosqlite.Connection:
+    """Открывает соединение с SQLite с защитой от блокировок."""
+    return aiosqlite.connect(DB_PATH, timeout=30.0)
 
 
 @dataclass
@@ -11,6 +28,7 @@ class UserProfile:
     first_name: str
     username: Optional[str]
     zodiac_sign: Optional[str]
+    target_date: Optional[str]
     notify_time: str
     tz_offset: int
     is_active: bool
@@ -39,7 +57,9 @@ class DailyHoroscopeRecord:
 
 
 async def init_db() -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
+        await db.execute("PRAGMA journal_mode=WAL;")
+        await db.execute("PRAGMA synchronous=NORMAL;")
         await db.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -47,6 +67,7 @@ async def init_db() -> None:
                 first_name TEXT NOT NULL,
                 username TEXT,
                 zodiac_sign TEXT,
+                target_date TEXT,
                 notify_time TEXT NOT NULL DEFAULT '08:00',
                 tz_offset INTEGER NOT NULL DEFAULT 3,
                 is_active INTEGER NOT NULL DEFAULT 1,
@@ -55,6 +76,10 @@ async def init_db() -> None:
             )
             """
         )
+        async with db.execute("PRAGMA table_info(users)") as cur:
+            user_cols = {row[1] for row in await cur.fetchall()}
+        if "target_date" not in user_cols:
+            await db.execute("ALTER TABLE users ADD COLUMN target_date TEXT")
         await db.execute(
             """
             CREATE TABLE IF NOT EXISTS daily_holidays (
@@ -93,7 +118,7 @@ async def upsert_user(
     username: Optional[str],
     zodiac_sign: Optional[str] = None,
 ) -> UserProfile:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
         row = await cur.fetchone()
@@ -115,11 +140,12 @@ async def upsert_user(
                 (first_name, username, zodiac_sign, user_id),
             )
         await db.commit()
+    _notify_db_changed()
     return await get_user(user_id)  # type: ignore[return-value]
 
 
 async def get_user(user_id: int) -> Optional[UserProfile]:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
         row = await cur.fetchone()
@@ -130,6 +156,7 @@ async def get_user(user_id: int) -> Optional[UserProfile]:
             first_name=row["first_name"],
             username=row["username"],
             zodiac_sign=row["zodiac_sign"],
+            target_date=row["target_date"],
             notify_time=row["notify_time"],
             tz_offset=row["tz_offset"],
             is_active=bool(row["is_active"]),
@@ -138,19 +165,20 @@ async def get_user(user_id: int) -> Optional[UserProfile]:
 
 
 async def update_user_field(user_id: int, **fields: object) -> None:
-    allowed = {"zodiac_sign", "notify_time", "tz_offset", "is_active", "last_sent_date", "first_name"}
+    allowed = {"zodiac_sign", "target_date", "notify_time", "tz_offset", "is_active", "last_sent_date", "first_name"}
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
         return
     assignments = ", ".join(f"{k} = ?" for k in updates.keys())
     values = list(updates.values()) + [user_id]
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         await db.execute(f"UPDATE users SET {assignments} WHERE user_id = ?", values)
         await db.commit()
+    _notify_db_changed()
 
 
 async def get_active_subscribers() -> list[UserProfile]:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM users WHERE is_active = 1 AND zodiac_sign IS NOT NULL"
@@ -162,6 +190,7 @@ async def get_active_subscribers() -> list[UserProfile]:
                 first_name=r["first_name"],
                 username=r["username"],
                 zodiac_sign=r["zodiac_sign"],
+                target_date=r["target_date"],
                 notify_time=r["notify_time"],
                 tz_offset=r["tz_offset"],
                 is_active=bool(r["is_active"]),
@@ -172,7 +201,7 @@ async def get_active_subscribers() -> list[UserProfile]:
 
 
 async def get_cached_holiday(date_str: str) -> Optional[dict[str, str]]:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute("SELECT * FROM daily_holidays WHERE date_str = ?", (date_str,))
         row = await cur.fetchone()
@@ -193,7 +222,7 @@ async def save_cached_holiday(
     holiday_source: str,
     theme_key: str,
 ) -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         await db.execute(
             """
             INSERT OR REPLACE INTO daily_holidays
@@ -203,10 +232,11 @@ async def save_cached_holiday(
             (date_str, holiday_title, holiday_summary, holiday_source, theme_key),
         )
         await db.commit()
+    _notify_db_changed()
 
 
 async def get_cached_horoscope(date_str: str, zodiac_sign: str) -> Optional[DailyHoroscopeRecord]:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM daily_horoscope_cache WHERE date_str = ? AND zodiac_sign = ?",
@@ -252,7 +282,7 @@ async def save_cached_horoscope(record: DailyHoroscopeRecord) -> None:
         },
         ensure_ascii=False,
     )
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with open_db() as db:
         await db.execute(
             """
             INSERT OR REPLACE INTO daily_horoscope_cache
@@ -273,3 +303,4 @@ async def save_cached_horoscope(record: DailyHoroscopeRecord) -> None:
             ),
         )
         await db.commit()
+    _notify_db_changed()
