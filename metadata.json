@@ -1,0 +1,6 @@
+{
+  "name": "AstroBot Studio — Telegram Horoscope Bot",
+  "description": "Готовый Python-бот и интерактивный симулятор Telegram для ежедневного праздничного и статичного гороскопа с данными из интернета.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
