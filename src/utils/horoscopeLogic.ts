@@ -272,7 +272,7 @@ export function formatTelegramPreviewLines(
 
 export type BotIntent =
   | 'horoscope'
-  | 'invite'
+  | 'weather'
   | 'holiday'
   | 'profile'
   | 'mailing'
@@ -280,17 +280,143 @@ export type BotIntent =
   | 'start'
   | 'unknown';
 
+export type VolgogradCityKey =
+  | 'volgograd'
+  | 'volzhsky'
+  | 'kamyshin'
+  | 'mikhailovka'
+  | 'uryupinsk'
+  | 'frolovo'
+  | 'kalach'
+  | 'kotovo'
+  | 'surovikino'
+  | 'kotelnikovo'
+  | 'zhirnovsk'
+  | 'novoanninsky'
+  | 'pallasovka'
+  | 'leninsk'
+  | 'krasnoslobodsk'
+  | 'dubovka'
+  | 'serafimovich'
+  | 'nikolaevsk'
+  | 'petrov_val';
+
+export interface VolgogradCityMeta {
+  key: VolgogradCityKey;
+  name: string;
+  lat: number;
+  lon: number;
+  aliases: string[];
+}
+
+export const VOLGOGRAD_CITIES: VolgogradCityMeta[] = [
+  { key: 'volgograd', name: 'Волгоград', lat: 48.708, lon: 44.5133, aliases: ['волгоград'] },
+  { key: 'volzhsky', name: 'Волжский', lat: 48.7854, lon: 44.7759, aliases: ['волжск'] },
+  { key: 'kamyshin', name: 'Камышин', lat: 50.0983, lon: 45.4167, aliases: ['камышин'] },
+  { key: 'mikhailovka', name: 'Михайловка', lat: 50.06, lon: 43.2378, aliases: ['михайловк'] },
+  { key: 'uryupinsk', name: 'Урюпинск', lat: 50.7995, lon: 42.0113, aliases: ['урюпинск'] },
+  { key: 'frolovo', name: 'Фролово', lat: 49.7706, lon: 43.6553, aliases: ['фролов'] },
+  { key: 'kalach', name: 'Калач-на-Дону', lat: 48.6911, lon: 43.5264, aliases: ['калач'] },
+  { key: 'kotovo', name: 'Котово', lat: 50.3208, lon: 44.8017, aliases: ['котово', 'котов'] },
+  { key: 'surovikino', name: 'Суровикино', lat: 48.6042, lon: 42.8475, aliases: ['суровикин'] },
+  { key: 'kotelnikovo', name: 'Котельниково', lat: 47.6317, lon: 43.1464, aliases: ['котельников'] },
+  { key: 'zhirnovsk', name: 'Жирновск', lat: 50.9814, lon: 44.7736, aliases: ['жирновск'] },
+  { key: 'novoanninsky', name: 'Новоаннинский', lat: 50.5236, lon: 42.6714, aliases: ['новоаннин'] },
+  { key: 'pallasovka', name: 'Палласовка', lat: 50.0439, lon: 46.8814, aliases: ['палласовк'] },
+  { key: 'leninsk', name: 'Ленинск', lat: 48.7031, lon: 45.1978, aliases: ['ленинск'] },
+  { key: 'krasnoslobodsk', name: 'Краснослободск', lat: 48.7069, lon: 44.5764, aliases: ['краснослободск'] },
+  { key: 'dubovka', name: 'Дубовка', lat: 49.0558, lon: 44.8286, aliases: ['дубовк'] },
+  { key: 'serafimovich', name: 'Серафимович', lat: 49.5789, lon: 42.7358, aliases: ['серафимович'] },
+  { key: 'nikolaevsk', name: 'Николаевск', lat: 50.0258, lon: 45.4586, aliases: ['николаевск'] },
+  { key: 'petrov_val', name: 'Петров Вал', lat: 50.1369, lon: 45.2147, aliases: ['петров вал'] },
+];
+
+export const VOLGOGRAD_CITY_MAP: Record<VolgogradCityKey, VolgogradCityMeta> = Object.fromEntries(
+  VOLGOGRAD_CITIES.map((c) => [c.key, c])
+) as Record<VolgogradCityKey, VolgogradCityMeta>;
+
+export function isValidVolgogradCity(value: unknown): value is VolgogradCityKey {
+  return typeof value === 'string' && Boolean(VOLGOGRAD_CITY_MAP[value as VolgogradCityKey]);
+}
+
+export function normalizeVolgogradCity(value: unknown): VolgogradCityKey {
+  if (isValidVolgogradCity(value)) {
+    return value;
+  }
+  return 'volgograd';
+}
+
+export function findVolgogradCityInText(rawText: string): VolgogradCityKey | null {
+  const lower = rawText.trim().toLowerCase();
+  if (!lower) return null;
+  for (const city of VOLGOGRAD_CITIES) {
+    if (city.aliases.some((alias) => lower.includes(alias))) {
+      return city.key;
+    }
+  }
+  return null;
+}
+
+export interface WeatherDayForecast {
+  dateStr: string;
+  weatherCode: number;
+  icon: string;
+  description: string;
+  tempMin: number;
+  tempMax: number;
+  precipProbability: number;
+}
+
+export interface WeatherForecastPayload {
+  cityKey: VolgogradCityKey;
+  cityName: string;
+  regionName: string;
+  temperatureC: number;
+  apparentTemperatureC: number;
+  humidityPct: number;
+  windSpeedMs: number;
+  pressureMmHg: number;
+  weatherCode: number;
+  icon: string;
+  description: string;
+  daily: WeatherDayForecast[];
+  source: string;
+  updatedAtMsk: string;
+  fromCache: boolean;
+}
+
+export function hpaToMmHg(hpa: number): number {
+  return Math.round(hpa * 0.750062);
+}
+
+export function describeWmoWeatherCode(code: number): { icon: string; description: string } {
+  if (code === 0) return { icon: '☀️', description: 'Ясно' };
+  if (code === 1) return { icon: '🌤️', description: 'Малооблачно' };
+  if (code === 2) return { icon: '⛅', description: 'Переменная облачность' };
+  if (code === 3) return { icon: '☁️', description: 'Пасмурно' };
+  if (code === 45 || code === 48) return { icon: '🌫️', description: 'Туман' };
+  if (code === 51 || code === 53 || code === 55) return { icon: '🌦️', description: 'Морось' };
+  if (code === 56 || code === 57) return { icon: '🌧️', description: 'Ледяная морось' };
+  if (code === 61 || code === 63 || code === 65) return { icon: '🌧️', description: 'Дождь' };
+  if (code === 66 || code === 67) return { icon: '🌨️', description: 'Ледяной дождь' };
+  if (code === 71 || code === 73 || code === 75 || code === 77) return { icon: '❄️', description: 'Снег' };
+  if (code === 80 || code === 81 || code === 82) return { icon: '🌦️', description: 'Ливневый дождь' };
+  if (code === 85 || code === 86) return { icon: '🌨️', description: 'Снегопад' };
+  if (code === 95 || code === 96 || code === 99) return { icon: '⛈️', description: 'Гроза' };
+  return { icon: '🌡️', description: 'Переменная погода' };
+}
+
 export function classifyBotInput(rawText: string): BotIntent {
   const trimmed = rawText.trim().toLowerCase();
   if (!trimmed) return 'unknown';
   if (trimmed === '/start') return 'start';
-  if (trimmed === '/invite' || trimmed === '/menu') return 'invite';
+  if (trimmed === '/weather' || trimmed === '/pogoda') return 'weather';
   if (trimmed === '/today' || trimmed === '/horoscope') return 'horoscope';
   if (trimmed === '/profile') return 'profile';
   if (trimmed === '/mailing') return 'mailing';
 
   const normalized = trimmed
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -301,14 +427,12 @@ export function classifyBotInput(rawText: string): BotIntent {
     return 'horoscope';
   }
   if (
-    normalized.includes('инвайт') ||
-    normalized.includes('пригласить') ||
-    normalized.includes('инлайн') ||
-    normalized.includes('кнопк') ||
-    normalized.includes('invite') ||
-    normalized.includes('поделиться')
+    normalized.includes('погод') ||
+    normalized.includes('температур') ||
+    normalized.includes('weather') ||
+    findVolgogradCityInText(normalized) !== null
   ) {
-    return 'invite';
+    return 'weather';
   }
   if (normalized.includes('профил')) return 'profile';
   if (normalized.includes('рассылк')) return 'mailing';
@@ -350,6 +474,7 @@ export interface UserProfile {
   name: string;
   zodiacKey: ZodiacKey;
   themeColor: ThemeAccentKey;
+  weatherCityKey?: VolgogradCityKey;
   autoSendEnabled: boolean;
   notifyTime: string;
   lastSentMskDate: string | null;
@@ -433,6 +558,7 @@ export function parseStoredProfiles(rawJson: string | null): UserProfile[] {
     return parsed.filter(isValidUserProfile).map((profile) => ({
       ...profile,
       themeColor: normalizeThemeAccent(profile.themeColor),
+      weatherCityKey: normalizeVolgogradCity(profile.weatherCityKey),
     }));
   } catch {
     return [];

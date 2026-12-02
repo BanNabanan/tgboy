@@ -7,17 +7,19 @@
     "notifyTime": "08:00",
     "lastSentMskDate": "2026-12-02",
     "updatedAt": "2026-12-02T02:23:11.532Z",
-    "themeColor": "blue"
+    "themeColor": "blue",
+    "weatherCityKey": "volgograd"
   },
   {
     "id": "guest-autostart",
     "name": "Гость",
     "zodiacKey": "leo",
     "themeColor": "blue",
+    "weatherCityKey": "kamyshin",
     "autoSendEnabled": true,
     "notifyTime": "08:00",
     "lastSentMskDate": "2026-12-02",
-    "updatedAt": "2026-12-02T02:39:46.476Z"
+    "updatedAt": "2026-12-02T02:46:33.235Z"
   },
   {
     "id": "c6f39ae3-e273-4c8d-82ca-495b65a970fc",
@@ -27,7 +29,8 @@
     "autoSendEnabled": true,
     "notifyTime": "08:00",
     "lastSentMskDate": "2026-12-02",
-    "updatedAt": "2026-12-02T02:36:15.474Z"
+    "updatedAt": "2026-12-02T02:36:15.474Z",
+    "weatherCityKey": "volgograd"
   },
   {
     "id": "391e3b44-0a70-441c-9294-3247a7f5bd16",
@@ -37,6 +40,7 @@
     "autoSendEnabled": true,
     "notifyTime": "08:00",
     "lastSentMskDate": "2026-12-02",
-    "updatedAt": "2026-12-02T02:36:11.859Z"
+    "updatedAt": "2026-12-02T02:36:11.859Z",
+    "weatherCityKey": "volgograd"
   }
 ]

@@ -3,6 +3,7 @@ import {
   BellOff,
   CheckCircle2,
   Clock,
+  MapPin,
   Palette,
   Send,
   User,
@@ -12,12 +13,15 @@ import {
 import {
   THEME_ACCENTS,
   UserProfile,
+  VOLGOGRAD_CITIES,
+  VolgogradCityKey,
   ZODIAC_LIST,
   ZODIAC_MAP,
   ZodiacKey,
   formatRuDate,
   getMoscowDateKey,
   getMoscowTimeHHMM,
+  normalizeVolgogradCity,
 } from '../utils/horoscopeLogic';
 
 interface ProfileModalProps {
@@ -126,6 +130,30 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               {ZODIAC_LIST.map((item) => (
                 <option key={item.key} value={item.key}>
                   {item.symbol} {item.ruName} ({item.dateRange})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="profile-modal-city"
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              <MapPin className="w-3.5 h-3.5 text-slate-400" />
+              Город для прогноза погоды (Волгоградская обл.)
+            </label>
+            <select
+              id="profile-modal-city"
+              value={normalizeVolgogradCity(profile.weatherCityKey)}
+              onChange={(e) =>
+                onUpdateProfile({ weatherCityKey: e.target.value as VolgogradCityKey })
+              }
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            >
+              {VOLGOGRAD_CITIES.map((city) => (
+                <option key={city.key} value={city.key}>
+                  {city.name}
                 </option>
               ))}
             </select>

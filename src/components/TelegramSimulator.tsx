@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  MapPin,
   RefreshCw,
   Send,
   Sparkles,
@@ -7,14 +8,20 @@ import {
 import {
   DailyHoroscopePayload,
   UserProfile,
+  VOLGOGRAD_CITIES,
+  VOLGOGRAD_CITY_MAP,
+  VolgogradCityKey,
+  WeatherForecastPayload,
   ZODIAC_LIST,
   ZODIAC_MAP,
   ZodiacKey,
   classifyBotInput,
+  findVolgogradCityInText,
   formatRuDate,
   formatTelegramPreviewLines,
   getMoscowDateKey,
   getMoscowTimeHHMM,
+  normalizeVolgogradCity,
   shouldAutoSendForProfile,
 } from '../utils/horoscopeLogic';
 
@@ -34,8 +41,9 @@ interface ChatMessage {
     summary: string;
     source: string;
   };
+  weather?: WeatherForecastPayload;
   showZodiacPicker?: boolean;
-  showInviteButtons?: boolean;
+  showWeatherCityPicker?: boolean;
   showMailingConsentButtons?: boolean;
   showOpenProfileButton?: boolean;
 }
@@ -50,6 +58,25 @@ interface TelegramSimulatorProps {
 
 const BOT_AVATAR_URL = '/src/assets/images/bot_astro_avatar_1796173033708.jpg';
 
+const TOP_VOLGOGRAD_CITIES: VolgogradCityKey[] = [
+  'volgograd',
+  'volzhsky',
+  'kamyshin',
+  'mikhailovka',
+  'uryupinsk',
+  'frolovo',
+];
+
+function formatShortWeatherDay(dateStr: string, index: number): string {
+  if (index === 0) return 'Сегодня';
+  if (index === 1) return 'Завтра';
+  const parts = dateStr.split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}.${parts[1]}`;
+  }
+  return dateStr;
+}
+
 export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
   profile,
   sendNowTick,
@@ -61,7 +88,6 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [chatInput, setChatInput] = useState('');
-  const [inviteCopied, setInviteCopied] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const chatFeedRef = useRef<HTMLDivElement | null>(null);
@@ -327,32 +353,54 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
     ]);
   }
 
-  function handleInviteButton(triggerText: string | null = '💌 Инвайт и кнопки') {
-    const mskTime = getMoscowTimeHHMM();
-    setMessages((prev) => [
-      ...prev,
-      ...(triggerText
-        ? [{ id: `u-inv-${Date.now()}`, sender: 'user' as const, time: mskTime, text: triggerText }]
-        : []),
-      {
-        id: `b-inv-${Date.now()}`,
-        sender: 'bot',
-        time: mskTime,
-        text: '💌 Пригласите друзей и добавьте @my_super_santa26_bot в чаты!\n\nСсылка-приглашение:\nhttps://t.me/my_super_santa26_bot?start=invite',
-        showInviteButtons: true,
-      },
-    ]);
-  }
+  const requestWeatherForecast = useCallback(
+    async (targetCity?: VolgogradCityKey, userTriggerText?: string | null) => {
+      setErrorMsg(null);
+      const cityKey = normalizeVolgogradCity(targetCity ?? profile.weatherCityKey);
+      const cityMeta = VOLGOGRAD_CITY_MAP[cityKey];
+      const mskTime = getMoscowTimeHHMM();
 
-  async function handleCopyInviteLink(msgId: string, link: string) {
-    try {
-      await navigator.clipboard.writeText(link);
-    } catch {
-      // Fallback ignored
-    }
-    setInviteCopied(msgId);
-    setTimeout(() => setInviteCopied(null), 1800);
-  }
+      if (cityKey !== normalizeVolgogradCity(profile.weatherCityKey)) {
+        onUpdateProfile({ weatherCityKey: cityKey });
+      }
+
+      if (userTriggerText) {
+        setMessages((prev) => [
+          ...prev,
+          { id: `u-w-${Date.now()}`, sender: 'user', time: mskTime, text: userTriggerText },
+        ]);
+      }
+
+      setIsLoading(true);
+      try {
+        const res = await fetch(`/api/weather?city=${encodeURIComponent(cityKey)}`);
+        if (!res.ok) {
+          const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errJson.error || `Ошибка сервера: ${res.status}`);
+        }
+        const weatherPayload = (await res.json()) as WeatherForecastPayload;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `b-w-${Date.now()}`,
+            sender: 'bot',
+            time: mskTime,
+            weather: weatherPayload,
+            showWeatherCityPicker: true,
+          },
+        ]);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : `Не удалось получить прогноз погоды для г. ${cityMeta.name}`
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [onUpdateProfile, profile.weatherCityKey]
+  );
 
   function handleSendTypedMessage(e: React.FormEvent) {
     e.preventDefault();
@@ -373,8 +421,9 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
       handleMailingConsentPromptInChat(raw);
       return;
     }
-    if (intent === 'invite') {
-      handleInviteButton(raw);
+    if (intent === 'weather') {
+      const matchedCity = findVolgogradCityInText(raw);
+      void requestWeatherForecast(matchedCity ?? undefined, raw);
       return;
     }
     if (intent === 'holiday') {
@@ -390,9 +439,9 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
           id: `b-s-${Date.now()}`,
           sender: 'bot',
           time: mskTime,
-          text: `✨ Привет, ${profile.name}! Выберите знак зодиака или нажмите «🔮 Мой гороскоп на сегодня»:`,
+          text: `✨ Привет, ${profile.name}! Выберите знак зодиака или город Волгоградской области для прогноза погоды:`,
           showZodiacPicker: true,
-          showInviteButtons: true,
+          showWeatherCityPicker: true,
         },
       ]);
       return;
@@ -406,8 +455,8 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
         id: `b-unk-${Date.now()}`,
         sender: 'bot',
         time: mskTime,
-        text: 'Напишите «мой гороскоп на сегодня», «праздник» или воспользуйтесь кнопками ниже:',
-        showInviteButtons: true,
+        text: 'Напишите «гороскоп», «погода», название города Волгоградской области или выберите город ниже:',
+        showWeatherCityPicker: true,
       },
     ]);
   }
@@ -424,6 +473,8 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
   }
 
   const activeSign = ZODIAC_MAP[profile.zodiacKey];
+  const activeCityKey = normalizeVolgogradCity(profile.weatherCityKey);
+  const activeCity = VOLGOGRAD_CITY_MAP[activeCityKey];
   const mskDateLabel = formatRuDate(getMoscowDateKey());
 
   return (
@@ -615,11 +666,165 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleCopyInviteLink(msg.id, 'https://t.me/my_super_santa26_bot?start=invite')}
+                        disabled={isLoading}
+                        onClick={() =>
+                          void requestWeatherForecast(activeCityKey, `🌤️ Погода: ${activeCity.name}`)
+                        }
                         className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 transition-colors whitespace-nowrap truncate"
                       >
-                        {inviteCopied === msg.id ? '✅ Ссылка скопирована' : '💌 Пригласить друга'}
+                        🌤️ Погода · {activeCity.name}
                       </button>
+                    </div>
+                  </article>
+                </div>
+              );
+            }
+
+            if (msg.weather) {
+              const w = msg.weather;
+              const tempSign = w.temperatureC > 0 ? `+${w.temperatureC}` : `${w.temperatureC}`;
+              const feelsSign =
+                w.apparentTemperatureC > 0
+                  ? `+${w.apparentTemperatureC}`
+                  : `${w.apparentTemperatureC}`;
+              return (
+                <div key={msg.id} ref={wrapRef} className="flex justify-start">
+                  <article
+                    data-testid="weather-forecast-card"
+                    className="max-w-[94%] sm:max-w-[88%] w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl rounded-bl-sm px-4 py-3.5 text-sm text-slate-800 dark:text-slate-200 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{w.regionName}</span>
+                        </div>
+                        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate mt-0.5">
+                          {w.cityName}
+                        </h3>
+                        <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                          {w.icon} {w.description}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div
+                          data-testid="weather-current-temp"
+                          className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                        >
+                          {tempSign}°C
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          Ощущается {feelsSign}°C
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-xs font-mono tabular-nums">
+                      <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 rounded-lg px-2.5 py-2">
+                        <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Ветер</div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {w.windSpeedMs} м/с
+                        </div>
+                      </div>
+                      <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 rounded-lg px-2.5 py-2">
+                        <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Влажность</div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {w.humidityPct}%
+                        </div>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 rounded-lg px-2.5 py-2">
+                        <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Давление</div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {w.pressureMmHg} мм рт.
+                        </div>
+                      </div>
+                    </div>
+
+                    {w.daily.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Прогноз на ближайшие дни
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {w.daily.map((day, dIdx) => (
+                            <div
+                              key={day.dateStr}
+                              className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 rounded-lg p-2 text-center space-y-0.5"
+                            >
+                              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                {formatShortWeatherDay(day.dateStr, dIdx)}
+                              </div>
+                              <div className="text-base leading-none py-0.5">{day.icon}</div>
+                              <div className="text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+                                {day.tempMax > 0 ? `+${day.tempMax}` : day.tempMax}° /{' '}
+                                {day.tempMin > 0 ? `+${day.tempMin}` : day.tempMin}°
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                Осадки {day.precipProbability}%
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {msg.showWeatherCityPicker && (
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                        <label
+                          htmlFor={`weather-city-select-${msg.id}`}
+                          className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                        >
+                          Выбрать город Волгоградской области:
+                        </label>
+                        <select
+                          id={`weather-city-select-${msg.id}`}
+                          data-testid="volgograd-city-select"
+                          disabled={isLoading}
+                          value={activeCityKey}
+                          onChange={(e) => {
+                            const nextCity = e.target.value as VolgogradCityKey;
+                            const meta = VOLGOGRAD_CITY_MAP[nextCity];
+                            void requestWeatherForecast(nextCity, `🌤️ Погода: ${meta.name}`);
+                          }}
+                          className="w-full px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                        >
+                          {VOLGOGRAD_CITIES.map((c) => (
+                            <option key={c.key} value={c.key}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex overflow-x-auto no-scrollbar gap-1.5">
+                          {TOP_VOLGOGRAD_CITIES.map((cityKey) => {
+                            const meta = VOLGOGRAD_CITY_MAP[cityKey];
+                            const isSelected = cityKey === w.cityKey;
+                            return (
+                              <button
+                                key={cityKey}
+                                type="button"
+                                disabled={isLoading}
+                                onClick={() =>
+                                  void requestWeatherForecast(cityKey, `🌤️ Погода: ${meta.name}`)
+                                }
+                                className={`shrink-0 px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap ${
+                                  isSelected
+                                    ? 'accent-soft'
+                                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                }`}
+                              >
+                                {meta.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-slate-400 dark:text-slate-500 border-t border-slate-100 dark:border-slate-800">
+                      <span className="truncate">
+                        Источник: {w.source} ({w.fromCache ? 'кэш' : 'онлайн'})
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0">{w.updatedAtMsk} МСК</span>
                     </div>
                   </article>
                 </div>
@@ -696,40 +901,43 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                     </div>
                   )}
 
-                  {msg.showInviteButtons && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                      <button
-                        type="button"
-                        disabled={isLoading}
-                        onClick={() =>
-                          requestTodayHoroscope(profile.zodiacKey, 'мой гороскоп на сегодня', false, profile.name)
-                        }
-                        className="accent-soft sm:col-span-2 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap"
+                  {msg.showWeatherCityPicker && (
+                    <div className="space-y-2 pt-1">
+                      <label
+                        htmlFor={`inline-city-select-${msg.id}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                       >
-                        🔮 Мой гороскоп на сегодня
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopyInviteLink(msg.id + '-friend', 'https://t.me/my_super_santa26_bot?start=invite')
-                        }
-                        className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 transition-colors whitespace-nowrap"
-                      >
-                        {inviteCopied === msg.id + '-friend'
-                          ? '✅ Инвайт скопирован'
-                          : '💌 Пригласить друга'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopyInviteLink(msg.id + '-group', 'https://t.me/my_super_santa26_bot?startgroup=true')
-                        }
-                        className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 transition-colors whitespace-nowrap"
-                      >
-                        {inviteCopied === msg.id + '-group'
-                          ? '✅ Ссылка в группу'
-                          : '➕ Добавить в группу'}
-                      </button>
+                        Город Волгоградской области:
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          id={`inline-city-select-${msg.id}`}
+                          value={activeCityKey}
+                          disabled={isLoading}
+                          onChange={(e) => {
+                            const nextCity = e.target.value as VolgogradCityKey;
+                            const meta = VOLGOGRAD_CITY_MAP[nextCity];
+                            void requestWeatherForecast(nextCity, `🌤️ Погода: ${meta.name}`);
+                          }}
+                          className="flex-1 min-w-0 px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                        >
+                          {VOLGOGRAD_CITIES.map((c) => (
+                            <option key={c.key} value={c.key}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={isLoading}
+                          onClick={() =>
+                            void requestWeatherForecast(activeCityKey, `🌤️ Погода: ${activeCity.name}`)
+                          }
+                          className="accent-btn px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
+                        >
+                          🌤️ Погода
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -744,7 +952,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
           {isLoading && (
             <div ref={latestMessageRef} className="flex justify-start">
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
-                Загружаем гороскоп на сегодня по МСК...
+                Загружаем актуальные данные...
               </div>
             </div>
           )}
@@ -761,7 +969,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Напишите: мой гороскоп на сегодня, праздник или /invite"
+              placeholder="Напишите: гороскоп, погода, Волгоград или праздник"
               className="flex-1 min-w-0 px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-400/30"
             />
             <button
@@ -813,10 +1021,14 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => handleInviteButton('💌 Инвайт и кнопки')}
-              className="shrink-0 snap-start min-w-[106px] sm:min-w-0 py-2 px-3 sm:px-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap truncate"
+              disabled={isLoading}
+              data-testid="quick-weather-btn"
+              onClick={() =>
+                void requestWeatherForecast(activeCityKey, `🌤️ Погода: ${activeCity.name}`)
+              }
+              className="shrink-0 snap-start min-w-[112px] sm:min-w-0 py-2 px-3 sm:px-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-60 whitespace-nowrap truncate"
             >
-              💌 Инвайт
+              🌤️ Погода
             </button>
           </div>
         </div>

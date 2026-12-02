@@ -9,13 +9,21 @@ import {
   DailyHoroscopePayload,
   FestiveThemeKey,
   UserProfile,
+  VOLGOGRAD_CITY_MAP,
+  VolgogradCityKey,
+  WeatherDayForecast,
+  WeatherForecastPayload,
   ZODIAC_MAP,
   ZodiacKey,
   computeDeterministicStats,
+  describeWmoWeatherCode,
   getCacheKey,
   getMoscowDateKey,
   getMoscowTimeHHMM,
+  hpaToMmHg,
+  isValidVolgogradCity,
   normalizeThemeAccent,
+  normalizeVolgogradCity,
   seasonThemeForDate,
   shouldAutoSendForProfile,
 } from './src/utils/horoscopeLogic';
@@ -56,6 +64,11 @@ const holidayCache = new Map<
   { holidayTitle: string; holidaySummary: string; holidaySource: string; themeKey: FestiveThemeKey }
 >();
 const horoscopeCache = new Map<string, DailyHoroscopePayload>();
+const weatherCache = new Map<
+  VolgogradCityKey,
+  { expiresAt: number; payload: WeatherForecastPayload }
+>();
+const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
 
 const PROFILES_DATA_DIR = path.resolve(process.cwd(), 'data');
 const PROFILES_DATA_FILE = path.join(PROFILES_DATA_DIR, 'profiles.json');
@@ -73,6 +86,7 @@ function loadProfilesFromDisk() {
           profilesStore.set(p.id, {
             ...p,
             themeColor: normalizeThemeAccent(p.themeColor),
+            weatherCityKey: normalizeVolgogradCity(p.weatherCityKey),
           });
         }
       }
@@ -327,6 +341,169 @@ async function buildOrGetDailyHoroscope(
   return payload;
 }
 
+async function fetchVolgogradWeather(cityKey: VolgogradCityKey): Promise<WeatherForecastPayload> {
+  const cached = weatherCache.get(cityKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ...cached.payload, fromCache: true };
+  }
+
+  const city = VOLGOGRAD_CITY_MAP[cityKey];
+
+  // 1. Primary free API: Open-Meteo (no API key required)
+  try {
+    const params = new URLSearchParams({
+      latitude: String(city.lat),
+      longitude: String(city.lon),
+      current:
+        'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,surface_pressure,wind_speed_10m',
+      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+      wind_speed_unit: 'ms',
+      timezone: 'Europe/Moscow',
+      forecast_days: '3',
+    });
+    const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`, {
+      headers: { 'User-Agent': 'SantaAstroWeatherApp/1.0' },
+      signal: AbortSignal.timeout(5500),
+    });
+
+    if (res.ok) {
+      const json = (await res.json()) as {
+        current?: {
+          temperature_2m?: number;
+          relative_humidity_2m?: number;
+          apparent_temperature?: number;
+          weather_code?: number;
+          surface_pressure?: number;
+          wind_speed_10m?: number;
+        };
+        daily?: {
+          time?: string[];
+          weather_code?: number[];
+          temperature_2m_max?: number[];
+          temperature_2m_min?: number[];
+          precipitation_probability_max?: Array<number | null>;
+        };
+      };
+
+      if (json.current && typeof json.current.temperature_2m === 'number') {
+        const wCode = Number(json.current.weather_code ?? 0);
+        const desc = describeWmoWeatherCode(wCode);
+        const dailyTimes = json.daily?.time || [];
+        const daily: WeatherDayForecast[] = dailyTimes.slice(0, 3).map((dateStr, idx) => {
+          const dayCode = Number(json.daily?.weather_code?.[idx] ?? wCode);
+          const dayDesc = describeWmoWeatherCode(dayCode);
+          return {
+            dateStr,
+            weatherCode: dayCode,
+            icon: dayDesc.icon,
+            description: dayDesc.description,
+            tempMin: Math.round(Number(json.daily?.temperature_2m_min?.[idx] ?? json.current!.temperature_2m!)),
+            tempMax: Math.round(Number(json.daily?.temperature_2m_max?.[idx] ?? json.current!.temperature_2m!)),
+            precipProbability: Math.round(Number(json.daily?.precipitation_probability_max?.[idx] ?? 0)),
+          };
+        });
+
+        const payload: WeatherForecastPayload = {
+          cityKey,
+          cityName: city.name,
+          regionName: 'Волгоградская область',
+          temperatureC: Math.round(json.current.temperature_2m),
+          apparentTemperatureC: Math.round(
+            Number(json.current.apparent_temperature ?? json.current.temperature_2m)
+          ),
+          humidityPct: Math.round(Number(json.current.relative_humidity_2m ?? 60)),
+          windSpeedMs: Number(Number(json.current.wind_speed_10m ?? 0).toFixed(1)),
+          pressureMmHg: hpaToMmHg(Number(json.current.surface_pressure ?? 1013)),
+          weatherCode: wCode,
+          icon: desc.icon,
+          description: desc.description,
+          daily,
+          source: 'Open-Meteo',
+          updatedAtMsk: getMoscowTimeHHMM(),
+          fromCache: false,
+        };
+
+        weatherCache.set(cityKey, {
+          expiresAt: Date.now() + WEATHER_CACHE_TTL_MS,
+          payload,
+        });
+        return payload;
+      }
+    }
+  } catch {
+    // Fallback to wttr.in below
+  }
+
+  // 2. Secondary free fallback: wttr.in JSON
+  const wttrRes = await fetch(`https://wttr.in/${city.lat},${city.lon}?format=j1&lang=ru`, {
+    headers: { 'User-Agent': 'SantaAstroWeatherApp/1.0' },
+    signal: AbortSignal.timeout(5500),
+  });
+  if (!wttrRes.ok) {
+    throw new Error(`Погодный сервис временно недоступен (${wttrRes.status})`);
+  }
+
+  const wttrJson = (await wttrRes.json()) as {
+    current_condition?: Array<{
+      temp_C?: string;
+      FeelsLikeC?: string;
+      humidity?: string;
+      windspeedKmph?: string;
+      pressure?: string;
+      weatherCode?: string;
+      lang_ru?: Array<{ value?: string }>;
+    }>;
+    weather?: Array<{
+      date?: string;
+      mintempC?: string;
+      maxtempC?: string;
+    }>;
+  };
+
+  const cur = wttrJson.current_condition?.[0];
+  if (!cur) {
+    throw new Error('Не удалось разобрать ответ погодного сервиса');
+  }
+
+  const tempC = Math.round(Number(cur.temp_C ?? 0));
+  const feelsC = Math.round(Number(cur.FeelsLikeC ?? tempC));
+  const windMs = Number((Number(cur.windspeedKmph ?? 0) / 3.6).toFixed(1));
+  const ruDesc = cur.lang_ru?.[0]?.value?.trim() || 'Переменная облачность';
+  const daily: WeatherDayForecast[] = (wttrJson.weather || []).slice(0, 3).map((d) => ({
+    dateStr: d.date || getMoscowDateKey(),
+    weatherCode: 2,
+    icon: '🌤️',
+    description: ruDesc,
+    tempMin: Math.round(Number(d.mintempC ?? tempC)),
+    tempMax: Math.round(Number(d.maxtempC ?? tempC)),
+    precipProbability: 0,
+  }));
+
+  const payload: WeatherForecastPayload = {
+    cityKey,
+    cityName: city.name,
+    regionName: 'Волгоградская область',
+    temperatureC: tempC,
+    apparentTemperatureC: feelsC,
+    humidityPct: Math.round(Number(cur.humidity ?? 60)),
+    windSpeedMs: windMs,
+    pressureMmHg: hpaToMmHg(Number(cur.pressure ?? 1013)),
+    weatherCode: Number(cur.weatherCode ?? 2),
+    icon: '🌤️',
+    description: ruDesc,
+    daily,
+    source: 'wttr.in',
+    updatedAtMsk: getMoscowTimeHHMM(),
+    fromCache: false,
+  };
+
+  weatherCache.set(cityKey, {
+    expiresAt: Date.now() + WEATHER_CACHE_TTL_MS,
+    payload,
+  });
+  return payload;
+}
+
 const ADMIN_PANEL_PASSWORD = process.env.ADMIN_PANEL_PASSWORD || '9892';
 
 async function startServer() {
@@ -402,6 +579,25 @@ async function startServer() {
     res.json(payload);
   });
 
+  app.get('/api/weather', async (req, res) => {
+    const rawCity = String(req.query.city || 'volgograd').trim();
+    if (!isValidVolgogradCity(rawCity)) {
+      res.status(400).json({
+        error: 'Можно выбрать только город Волгоградской области',
+      });
+      return;
+    }
+
+    try {
+      const payload = await fetchVolgogradWeather(rawCity);
+      res.json(payload);
+    } catch (error) {
+      res.status(502).json({
+        error: error instanceof Error ? error.message : 'Не удалось загрузить прогноз погоды',
+      });
+    }
+  });
+
   app.get('/api/profiles', (_req, res) => {
     res.json({ profiles: Array.from(profilesStore.values()) });
   });
@@ -450,12 +646,17 @@ async function startServer() {
       body.themeColor !== undefined
         ? normalizeThemeAccent(body.themeColor)
         : existing?.themeColor || 'blue';
+    const weatherCityKey =
+      body.weatherCityKey !== undefined
+        ? normalizeVolgogradCity(body.weatherCityKey)
+        : existing?.weatherCityKey || 'volgograd';
 
     const saved: UserProfile = {
       id,
       name,
       zodiacKey,
       themeColor,
+      weatherCityKey,
       autoSendEnabled,
       notifyTime,
       lastSentMskDate,
