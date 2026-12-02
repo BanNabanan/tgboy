@@ -361,7 +361,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({ onCacheUpd
             )}
             <div className="min-w-0">
               <div className="text-sm font-semibold text-white truncate">
-                Звёздный Вестник · Telegram Bot
+                @my_super_santa26_bot · Гороскоп дня
               </div>
               <div className="text-xs text-slate-300 truncate">
                 {activeSign.symbol} {activeSign.ruName} · авто-выпуск в {notifyTime}

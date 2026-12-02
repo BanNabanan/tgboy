@@ -42,24 +42,31 @@ pip install -r requirements.txt`}
         </li>
 
         <li className="space-y-2">
-          <div className="font-semibold text-slate-900 dark:text-slate-100">03. Укажите токен в файле .env</div>
+          <div className="font-semibold text-slate-900 dark:text-slate-100">03. Укажите токен в .env или на Render.com</div>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Никогда не записывайте токен прямо в Python-код или GitHub — передавайте его только через переменную окружения <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">BOT_TOKEN</code>.
+          </p>
           <pre className="bg-slate-950 border border-slate-800 text-slate-100 rounded-lg p-4 text-xs font-mono overflow-x-auto leading-relaxed">
 {`cp .env.example .env
-# Откройте .env и вставьте ваш токен:
-BOT_TOKEN=1234567890:AAH_ВАШ_ТОКЕН_ОТ_BOTFATHER
+# В локальном .env (или в Environment Variables на Render.com):
+BOT_TOKEN=ВАШ_ТОКЕН_ОТ_BOTFATHER
 DEFAULT_NOTIFY_TIME=08:00
 DEFAULT_TZ_OFFSET=3`}
           </pre>
         </li>
 
         <li className="space-y-2">
-          <div className="font-semibold text-slate-900 dark:text-slate-100">04. Запустите бота</div>
+          <div className="font-semibold text-slate-900 dark:text-slate-100">04. Запустите бота локально или на Render.com</div>
           <pre className="bg-slate-950 border border-slate-800 text-slate-100 rounded-lg p-4 text-xs font-mono overflow-x-auto leading-relaxed">
-{`python bot.py`}
+{`# Локально:
+python bot.py
+
+# На Render.com (Start Command с затычкой каждые 4 минуты):
+python keep_alive.py & python bot.py`}
           </pre>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            После старта нажмите <code>/start</code> в Telegram, выберите знак зодиака и убедитесь,
-            что внизу появилась постоянная кнопка «🔮 Мой гороскоп на сегодня».
+            После запуска откройте <span className="font-mono text-slate-700 dark:text-slate-300">@my_super_santa26_bot</span> в Telegram,
+            нажмите <code>/start</code>, выберите знак зодиака и проверьте кнопку «🔮 Мой гороскоп на сегодня».
           </p>
         </li>
       </ol>
