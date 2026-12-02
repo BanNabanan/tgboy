@@ -18,7 +18,7 @@ from aiogram.types import (
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from config import BOT_TOKEN, ZODIAC_SIGNS
+from config import 9194771069:AAH29ictycBEGNc3hwyIj19DcvLawuCeR1o, ZODIAC_SIGNS
 from database import (
     get_active_subscribers,
     get_user,
