@@ -1,14 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  THEME_ACCENTS,
   ZODIAC_LIST,
   classifyBotInput,
   computeDeterministicStats,
   formatRuDate,
   getCacheKey,
+  getMoscowDateKey,
+  getMoscowTimeHHMM,
+  normalizeThemeAccent,
+  parseStoredProfiles,
   renderProgressBar,
   renderStars,
   shouldAutoDispatch,
+  shouldAutoSendForProfile,
 } from './horoscopeLogic';
 
 test('contains all 12 zodiac signs with Russian names', () => {
@@ -90,3 +96,85 @@ test('classifyBotInput matches horoscope phrases and invite triggers regardless 
   assert.equal(classifyBotInput('/mailing'), 'mailing');
   assert.equal(classifyBotInput('привет'), 'unknown');
 });
+
+test('getMoscowDateKey and getMoscowTimeHHMM convert UTC instants to Europe/Moscow UTC+3', () => {
+  // 2026-12-01T22:30:00Z is 2026-12-02 01:30 in Moscow (UTC+3)
+  const instant = new Date('2026-12-01T22:30:00.000Z');
+  assert.equal(getMoscowDateKey(instant), '2026-12-02');
+  assert.equal(getMoscowTimeHHMM(instant), '01:30');
+});
+
+test('shouldAutoSendForProfile dispatches once per MSK day when enabled and time reached', () => {
+  assert.equal(
+    shouldAutoSendForProfile({
+      profile: { autoSendEnabled: true, notifyTime: '08:00', lastSentMskDate: null },
+      mskDate: '2026-12-02',
+      mskHHMM: '08:15',
+    }),
+    true
+  );
+  assert.equal(
+    shouldAutoSendForProfile({
+      profile: { autoSendEnabled: true, notifyTime: '08:00', lastSentMskDate: '2026-12-02' },
+      mskDate: '2026-12-02',
+      mskHHMM: '09:00',
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoSendForProfile({
+      profile: { autoSendEnabled: true, notifyTime: '10:00', lastSentMskDate: null },
+      mskDate: '2026-12-02',
+      mskHHMM: '09:59',
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoSendForProfile({
+      profile: { autoSendEnabled: false, notifyTime: '08:00', lastSentMskDate: null },
+      mskDate: '2026-12-02',
+      mskHHMM: '09:00',
+    }),
+    false
+  );
+});
+
+test('parseStoredProfiles filters invalid entries and normalizes themeColor', () => {
+  const validJson = JSON.stringify([
+    {
+      id: 'u1',
+      name: 'Алина',
+      zodiacKey: 'leo',
+      themeColor: 'emerald',
+      autoSendEnabled: true,
+      notifyTime: '08:00',
+      lastSentMskDate: '2026-12-02',
+      updatedAt: '2026-12-02T05:00:00.000Z',
+    },
+    {
+      id: 'u2',
+      name: 'Макс',
+      zodiacKey: 'scorpio',
+      autoSendEnabled: false,
+      notifyTime: '09:00',
+      lastSentMskDate: null,
+      updatedAt: '2026-12-02T05:00:00.000Z',
+    },
+    { id: '', name: 'Broken', zodiacKey: 'bad' },
+  ]);
+  const parsed = parseStoredProfiles(validJson);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].name, 'Алина');
+  assert.equal(parsed[0].themeColor, 'emerald');
+  assert.equal(parsed[1].themeColor, 'blue');
+  assert.deepEqual(parseStoredProfiles('not json'), []);
+});
+
+test('THEME_ACCENTS includes emerald, rose, and normalizes unknown shades to blue', () => {
+  const keys = THEME_ACCENTS.map((t) => t.key);
+  assert.ok(keys.includes('emerald'));
+  assert.ok(keys.includes('rose'));
+  assert.equal(normalizeThemeAccent('rose'), 'rose');
+  assert.equal(normalizeThemeAccent('invalid'), 'blue');
+});
+

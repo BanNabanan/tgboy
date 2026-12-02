@@ -8,11 +8,16 @@ import { createServer as createViteServer } from 'vite';
 import {
   DailyHoroscopePayload,
   FestiveThemeKey,
+  UserProfile,
   ZODIAC_MAP,
   ZodiacKey,
   computeDeterministicStats,
   getCacheKey,
+  getMoscowDateKey,
+  getMoscowTimeHHMM,
+  normalizeThemeAccent,
   seasonThemeForDate,
+  shouldAutoSendForProfile,
 } from './src/utils/horoscopeLogic';
 
 dotenv.config();
@@ -51,6 +56,46 @@ const holidayCache = new Map<
   { holidayTitle: string; holidaySummary: string; holidaySource: string; themeKey: FestiveThemeKey }
 >();
 const horoscopeCache = new Map<string, DailyHoroscopePayload>();
+
+const PROFILES_DATA_DIR = path.resolve(process.cwd(), 'data');
+const PROFILES_DATA_FILE = path.join(PROFILES_DATA_DIR, 'profiles.json');
+const profilesStore = new Map<string, UserProfile>();
+const pendingAutoDispatchMap = new Map<string, DailyHoroscopePayload>();
+
+function loadProfilesFromDisk() {
+  try {
+    if (!fs.existsSync(PROFILES_DATA_FILE)) return;
+    const raw = fs.readFileSync(PROFILES_DATA_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as UserProfile[];
+    if (Array.isArray(parsed)) {
+      for (const p of parsed) {
+        if (p && typeof p.id === 'string' && p.id && ZODIAC_MAP[p.zodiacKey]) {
+          profilesStore.set(p.id, {
+            ...p,
+            themeColor: normalizeThemeAccent(p.themeColor),
+          });
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed disk cache
+  }
+}
+
+function saveProfilesToDisk() {
+  try {
+    fs.mkdirSync(PROFILES_DATA_DIR, { recursive: true });
+    fs.writeFileSync(
+      PROFILES_DATA_FILE,
+      JSON.stringify(Array.from(profilesStore.values()), null, 2),
+      'utf-8'
+    );
+  } catch {
+    // Ignore write failure in read-only env
+  }
+}
+
+loadProfilesFromDisk();
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -249,6 +294,39 @@ async function fetchHoroscopeFromInternet(
   };
 }
 
+async function buildOrGetDailyHoroscope(
+  signParam: ZodiacKey,
+  dateStr: string
+): Promise<DailyHoroscopePayload> {
+  const cacheKey = getCacheKey(dateStr, signParam);
+  const cached = horoscopeCache.get(cacheKey);
+  if (cached) {
+    return { ...cached, fromCache: true };
+  }
+
+  const [holiday, horoscope] = await Promise.all([
+    fetchHolidayFromInternet(dateStr),
+    fetchHoroscopeFromInternet(signParam, dateStr),
+  ]);
+
+  const stats = computeDeterministicStats(dateStr, signParam);
+  const payload: DailyHoroscopePayload = {
+    dateStr,
+    zodiacKey: signParam,
+    holidayTitle: holiday.holidayTitle,
+    holidaySummary: holiday.holidaySummary,
+    holidaySource: holiday.holidaySource,
+    horoscopeText: horoscope.text,
+    horoscopeSource: horoscope.source,
+    themeKey: holiday.themeKey,
+    stats,
+    fromCache: false,
+    cachedAt: getMoscowTimeHHMM(),
+  };
+  horoscopeCache.set(cacheKey, payload);
+  return payload;
+}
+
 const ADMIN_PANEL_PASSWORD = process.env.ADMIN_PANEL_PASSWORD || '9892';
 
 async function startServer() {
@@ -318,36 +396,94 @@ async function startServer() {
     const rawDate = String(req.query.date || '');
     const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
       ? rawDate
-      : new Date().toISOString().slice(0, 10);
+      : getMoscowDateKey();
 
-    const cacheKey = getCacheKey(dateStr, signParam);
-    const cached = horoscopeCache.get(cacheKey);
-    if (cached) {
-      res.json({ ...cached, fromCache: true });
+    const payload = await buildOrGetDailyHoroscope(signParam, dateStr);
+    res.json(payload);
+  });
+
+  app.get('/api/profiles', (_req, res) => {
+    res.json({ profiles: Array.from(profilesStore.values()) });
+  });
+
+  app.get('/api/profiles/:id', (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const profile = profilesStore.get(id);
+    if (!profile) {
+      res.status(404).json({ error: 'Профиль не найден' });
+      return;
+    }
+    const pendingPayload = pendingAutoDispatchMap.get(id) || null;
+    res.json({ profile, pendingPayload });
+  });
+
+  app.put('/api/profiles/:id', (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'Некорректный ID профиля' });
       return;
     }
 
-    const [holiday, horoscope] = await Promise.all([
-      fetchHolidayFromInternet(dateStr),
-      fetchHoroscopeFromInternet(signParam, dateStr),
-    ]);
+    const body = (req.body || {}) as Partial<UserProfile>;
+    const existing = profilesStore.get(id);
+    const zodiacKey =
+      body.zodiacKey && ZODIAC_MAP[body.zodiacKey]
+        ? body.zodiacKey
+        : existing?.zodiacKey || 'leo';
+    const name =
+      typeof body.name === 'string' && body.name.trim()
+        ? body.name.trim().slice(0, 60)
+        : existing?.name || 'Друг';
+    const autoSendEnabled =
+      typeof body.autoSendEnabled === 'boolean'
+        ? body.autoSendEnabled
+        : existing?.autoSendEnabled ?? true;
+    const notifyTime =
+      typeof body.notifyTime === 'string' && /^\d{2}:\d{2}$/.test(body.notifyTime)
+        ? body.notifyTime
+        : existing?.notifyTime || '08:00';
+    const lastSentMskDate =
+      body.lastSentMskDate !== undefined
+        ? body.lastSentMskDate
+        : existing?.lastSentMskDate ?? null;
+    const themeColor =
+      body.themeColor !== undefined
+        ? normalizeThemeAccent(body.themeColor)
+        : existing?.themeColor || 'blue';
 
-    const stats = computeDeterministicStats(dateStr, signParam);
-    const payload: DailyHoroscopePayload = {
-      dateStr,
-      zodiacKey: signParam,
-      holidayTitle: holiday.holidayTitle,
-      holidaySummary: holiday.holidaySummary,
-      holidaySource: holiday.holidaySource,
-      horoscopeText: horoscope.text,
-      horoscopeSource: horoscope.source,
-      themeKey: holiday.themeKey,
-      stats,
-      fromCache: false,
-      cachedAt: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
+    const saved: UserProfile = {
+      id,
+      name,
+      zodiacKey,
+      themeColor,
+      autoSendEnabled,
+      notifyTime,
+      lastSentMskDate,
+      updatedAt: new Date().toISOString(),
     };
-    horoscopeCache.set(cacheKey, payload);
-    res.json(payload);
+
+    profilesStore.set(id, saved);
+    saveProfilesToDisk();
+    res.json({ profile: saved });
+  });
+
+  app.post('/api/profiles/:id/ack-dispatch', (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const profile = profilesStore.get(id);
+    if (!profile) {
+      res.status(404).json({ error: 'Профиль не найден' });
+      return;
+    }
+    const mskDate = getMoscowDateKey();
+    const updated: UserProfile = {
+      ...profile,
+      lastSentMskDate: mskDate,
+      updatedAt: new Date().toISOString(),
+    };
+    profilesStore.set(id, updated);
+    pendingAutoDispatchMap.delete(id);
+    saveProfilesToDisk();
+    res.json({ profile: updated });
   });
 
   app.get('/api/cache/status', (_req, res) => {
@@ -372,6 +508,40 @@ async function startServer() {
     holidayCache.clear();
     res.json({ cleared: true });
   });
+
+  // Background per-person MSK auto-send check every 30 seconds
+  setInterval(async () => {
+    const mskDate = getMoscowDateKey();
+    const mskHHMM = getMoscowTimeHHMM();
+    let changed = false;
+
+    for (const profile of profilesStore.values()) {
+      if (
+        shouldAutoSendForProfile({
+          profile,
+          mskDate,
+          mskHHMM,
+        })
+      ) {
+        try {
+          const payload = await buildOrGetDailyHoroscope(profile.zodiacKey, mskDate);
+          pendingAutoDispatchMap.set(profile.id, payload);
+          profilesStore.set(profile.id, {
+            ...profile,
+            lastSentMskDate: mskDate,
+            updatedAt: new Date().toISOString(),
+          });
+          changed = true;
+        } catch {
+          // Will retry on next tick
+        }
+      }
+    }
+
+    if (changed) {
+      saveProfilesToDisk();
+    }
+  }, 30_000);
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

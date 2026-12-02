@@ -317,3 +317,124 @@ export function classifyBotInput(rawText: string): BotIntent {
   return 'unknown';
 }
 
+export type ThemeAccentKey = 'blue' | 'emerald' | 'rose' | 'violet' | 'amber' | 'teal';
+
+export interface ThemeAccentMeta {
+  key: ThemeAccentKey;
+  ruName: string;
+  swatchHex: string;
+}
+
+export const THEME_ACCENTS: ThemeAccentMeta[] = [
+  { key: 'blue', ruName: 'Сапфировый', swatchHex: '#2563eb' },
+  { key: 'emerald', ruName: 'Изумрудный', swatchHex: '#059669' },
+  { key: 'rose', ruName: 'Розовый', swatchHex: '#e11d48' },
+  { key: 'violet', ruName: 'Фиолетовый', swatchHex: '#7c3aed' },
+  { key: 'amber', ruName: 'Янтарный', swatchHex: '#d97706' },
+  { key: 'teal', ruName: 'Бирюзовый', swatchHex: '#0d9488' },
+];
+
+export const THEME_ACCENT_MAP: Record<ThemeAccentKey, ThemeAccentMeta> = Object.fromEntries(
+  THEME_ACCENTS.map((t) => [t.key, t])
+) as Record<ThemeAccentKey, ThemeAccentMeta>;
+
+export function normalizeThemeAccent(value: unknown): ThemeAccentKey {
+  if (typeof value === 'string' && THEME_ACCENT_MAP[value as ThemeAccentKey]) {
+    return value as ThemeAccentKey;
+  }
+  return 'blue';
+}
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  zodiacKey: ZodiacKey;
+  themeColor: ThemeAccentKey;
+  autoSendEnabled: boolean;
+  notifyTime: string;
+  lastSentMskDate: string | null;
+  updatedAt: string;
+}
+
+export function getMoscowDateKey(now: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) {
+      return `${y}-${m}-${d}`;
+    }
+  } catch {
+    // Fallback to UTC+3 offset
+  }
+  const mskMs = now.getTime() + 3 * 60 * 60 * 1000;
+  return new Date(mskMs).toISOString().slice(0, 10);
+}
+
+export function getMoscowTimeHHMM(now: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('ru-RU', {
+      timeZone: 'Europe/Moscow',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const hh = parts.find((p) => p.type === 'hour')?.value;
+    const mm = parts.find((p) => p.type === 'minute')?.value;
+    if (hh && mm) {
+      return `${hh.padStart(2, '0')}:${mm.padStart(2, '0')}`;
+    }
+  } catch {
+    // Fallback to UTC+3 offset
+  }
+  const mskMs = now.getTime() + 3 * 60 * 60 * 1000;
+  return new Date(mskMs).toISOString().slice(11, 16);
+}
+
+export function shouldAutoSendForProfile(params: {
+  profile: Pick<UserProfile, 'autoSendEnabled' | 'notifyTime' | 'lastSentMskDate'>;
+  mskDate: string;
+  mskHHMM: string;
+}): boolean {
+  const { profile, mskDate, mskHHMM } = params;
+  if (!profile.autoSendEnabled) return false;
+  if (profile.lastSentMskDate === mskDate) return false;
+  return mskHHMM >= profile.notifyTime;
+}
+
+export function isValidUserProfile(raw: unknown): raw is UserProfile {
+  if (!raw || typeof raw !== 'object') return false;
+  const obj = raw as Record<string, unknown>;
+  return (
+    typeof obj.id === 'string' &&
+    obj.id.length > 0 &&
+    typeof obj.name === 'string' &&
+    obj.name.trim().length > 0 &&
+    typeof obj.zodiacKey === 'string' &&
+    Boolean(ZODIAC_MAP[obj.zodiacKey as ZodiacKey]) &&
+    typeof obj.autoSendEnabled === 'boolean' &&
+    typeof obj.notifyTime === 'string' &&
+    (obj.lastSentMskDate === null || typeof obj.lastSentMskDate === 'string') &&
+    typeof obj.updatedAt === 'string'
+  );
+}
+
+export function parseStoredProfiles(rawJson: string | null): UserProfile[] {
+  if (!rawJson) return [];
+  try {
+    const parsed = JSON.parse(rawJson) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidUserProfile).map((profile) => ({
+      ...profile,
+      themeColor: normalizeThemeAccent(profile.themeColor),
+    }));
+  } catch {
+    return [];
+  }
+}

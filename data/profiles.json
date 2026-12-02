@@ -1,0 +1,42 @@
+[
+  {
+    "id": "62f9d7e9-5c8b-4852-9628-e6c5d07738b6",
+    "name": "Максим",
+    "zodiacKey": "scorpio",
+    "autoSendEnabled": true,
+    "notifyTime": "08:00",
+    "lastSentMskDate": "2026-12-02",
+    "updatedAt": "2026-12-02T02:23:11.532Z",
+    "themeColor": "blue"
+  },
+  {
+    "id": "guest-autostart",
+    "name": "Гость",
+    "zodiacKey": "leo",
+    "themeColor": "blue",
+    "autoSendEnabled": true,
+    "notifyTime": "08:00",
+    "lastSentMskDate": "2026-12-02",
+    "updatedAt": "2026-12-02T02:39:46.476Z"
+  },
+  {
+    "id": "c6f39ae3-e273-4c8d-82ca-495b65a970fc",
+    "name": "НРУ",
+    "zodiacKey": "aquarius",
+    "themeColor": "emerald",
+    "autoSendEnabled": true,
+    "notifyTime": "08:00",
+    "lastSentMskDate": "2026-12-02",
+    "updatedAt": "2026-12-02T02:36:15.474Z"
+  },
+  {
+    "id": "391e3b44-0a70-441c-9294-3247a7f5bd16",
+    "name": "ыс",
+    "zodiacKey": "capricorn",
+    "themeColor": "blue",
+    "autoSendEnabled": true,
+    "notifyTime": "08:00",
+    "lastSentMskDate": "2026-12-02",
+    "updatedAt": "2026-12-02T02:36:11.859Z"
+  }
+]
